@@ -1,0 +1,11 @@
+{
+  "chainId": "1337",
+  "poseidon": "0x94DdE579665434C6DAA64dDdaf55d6730dbc1fa8",
+  "verifier": "0x96b3E4434C83bd0640C2Bf7DBF317228A9667e32",
+  "pool": "0x03b043EbA9DE768f315471B68C2F8e9986e41824",
+  "denomination": "100000000000000000",
+  "withdrawTx": "0x8d5cb89caef7be69ea0e459efdbe40743d33e08d7a39c0a32acdb4ead59c104b",
+  "employeeFreshAddress": "0x65F3C4c35f7C90947C02659FE0E08816CcCb0882",
+  "doubleSpendReverted": true,
+  "timestamp": "2026-12-17T05:04:46.345Z"
+}

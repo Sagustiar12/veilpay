@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VeilPay — Private Payroll on BNB Chain</title>
+<style>
+  :root { --bg:#0b0e11; --card:#151a21; --line:#232b36; --txt:#eaecef; --mut:#9aa7b4; --yel:#f0b90b; --grn:#0ecb81; --red:#f6465d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:28px 24px 8px; max-width:880px; margin:0 auto; }
+  h1 { margin:0; font-size:30px; } h1 span { color:var(--yel); }
+  .sub { color:var(--mut); margin-top:6px; line-height:1.5; }
+  main { max-width:880px; margin:0 auto; padding:16px 24px 48px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .card h2 { margin:0 0 6px; font-size:18px; }
+  .card p { color:var(--mut); line-height:1.55; margin:6px 0 12px; }
+  button { background:var(--yel); color:#111; border:0; border-radius:10px; padding:11px 18px; font-weight:700; cursor:pointer; font-size:15px; }
+  button.secondary { background:#1e2632; color:var(--txt); border:1px solid var(--line); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  input, textarea { width:100%; background:#0d1117; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:11px 12px; font-family:ui-monospace,Menlo,monospace; font-size:13px; margin:6px 0 12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .pill { display:inline-block; padding:3px 10px; border-radius:999px; border:1px solid var(--line); color:var(--mut); font-size:12px; }
+  .pill.ok { color:var(--grn); border-color:var(--grn); }
+  .log { background:#0d1117; border:1px solid var(--line); border-radius:10px; padding:12px; font-family:ui-monospace,Menlo,monospace; font-size:12.5px; white-space:pre-wrap; word-break:break-all; max-height:260px; overflow:auto; }
+  .note { border:1px dashed var(--yel); border-radius:10px; padding:12px; font-family:ui-monospace,Menlo,monospace; font-size:12.5px; word-break:break-all; }
+  .warn { color:var(--red); }
+  footer { max-width:880px; margin:0 auto; padding:0 24px 40px; color:var(--mut); font-size:13px; line-height:1.6; }
+  code { color:var(--yel); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Veil<span>Pay</span></h1>
+  <p class="sub">Private payroll &amp; remittance notes on BNB Chain. An employer deposits fixed-denomination
+  notes; each employee receives a note secret off-chain and withdraws to any fresh address with a
+  zero-knowledge proof — no on-chain link between salary deposit and payout address.</p>
+  <div class="row">
+    <span class="pill" id="netPill">network: not connected</span>
+    <span class="pill" id="poolPill">pool: —</span>
+    <span class="pill" id="denomPill">denomination: —</span>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <h2>1 · Connect wallet</h2>
+    <p>Use a BNB Smart Chain <b>testnet</b> (chain 97) wallet with test BNB. The same wallet can act as
+    employer (deposit) and submit withdrawals as a relayer — funds always go to the note owner's chosen address.</p>
+    <div class="row">
+      <button id="connectBtn">Connect wallet</button>
+      <span id="acct" class="pill">no account</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Employer: deposit a payroll note</h2>
+    <p>Creates a fresh note (nullifier + secret), deposits the fixed denomination with its Poseidon
+    commitment, and shows the <b>note slip</b> to hand to the employee. The slip is the only key to the funds.</p>
+    <button id="depositBtn" disabled>Deposit one payroll note</button>
+    <div id="noteOut" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card">
+    <h2>3 · Employee: withdraw privately</h2>
+    <p>Paste a note slip and a <b>fresh payout address</b>. Your browser rebuilds the Merkle tree from
+    on-chain <code>Deposit</code> events and generates a Groth16 proof locally — the secret never leaves this page.</p>
+    <label>Note slip</label>
+    <textarea id="noteIn" rows="3" placeholder="veilpay-note-v1:...:..."></textarea>
+    <label>Payout address (fresh address recommended)</label>
+    <input id="recipientIn" placeholder="0x..." />
+    <button id="withdrawBtn" disabled>Generate proof &amp; withdraw</button>
+  </section>
+
+  <section class="card">
+    <h2>Activity</h2>
+    <div class="log" id="log">Ready.</div>
+  </section>
+</main>
+<footer>
+  <p><b>How privacy works here:</b> deposits publish only a Poseidon commitment. A withdrawal proves in
+  zero knowledge that some commitment in the Merkle tree belongs to the withdrawer, and reveals only a
+  nullifier hash that prevents double-spending. Fixed denominations keep amounts unlinkable.
+  <b>Selective disclosure:</b> an employee can show the note slip to an auditor to prove a payment was theirs.
+  This is a hackathon testnet demo; see the README for the exact trust assumptions (Groth16 ceremony, anonymity-set size).</p>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/snarkjs@0.7.5/build/snarkjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/circomlibjs@0.1.7/build/circomlibjs.min.js"></script>
+<script>
+// Set after deployment (scripts/deploy-e2e.js writes deployment-testnet.json).
+const CONFIG = {
+  pool: "POOL_ADDRESS_HERE",
+  denominationWei: "10000000000000000", // 0.01 tBNB on testnet demo
+  chainId: 97,
+  rpc: "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
+};
+const LEVELS = 20;
+const POOL_ABI = [
+  "function deposit(uint256 commitment) payable",
+  "function withdraw(uint256[2] a, uint256[2][2] b, uint256[2] c, uint256 root, uint256 nullifierHash, address recipient)",
+  "function getLastRoot() view returns (uint256)",
+  "function nullifierSpent(uint256) view returns (bool)",
+  "event Deposit(uint256 indexed commitment, uint32 leafIndex, uint256 timestamp)",
+];
+
+const $ = (id) => document.getElementById(id);
+const log = (m) => { $("log").textContent += "\n" + m; $("log").scrollTop = 1e9; };
+let provider, signer, pool, poseidonFn;
+
+async function initPoseidon() {
+  const p = await circomlibjs.buildPoseidon();
+  poseidonFn = (inputs) => BigInt(p.F.toString(p(inputs.map((x) => BigInt(x)))));
+}
+function randomField() {
+  const F = BigInt("21888242871839275222246405745257275088548364400416034343698204186575808495617");
+  for (;;) {
+    const b = crypto.getRandomValues(new Uint8Array(31));
+    const v = BigInt("0x" + [...b].map((x) => x.toString(16).padStart(2, "0")).join(""));
+    if (v < F) return v;
+  }
+}
+
+$("connectBtn").onclick = async () => {
+  try {
+    await initPoseidon();
+    if (!window.ethereum) { log("No injected wallet found. Install MetaMask / Binance Wallet."); return; }
+    provider = new ethers.BrowserProvider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    const net = await provider.getNetwork();
+    if (Number(net.chainId) !== CONFIG.chainId) {
+      await provider.send("wallet_switchEthereumChain", [{ chainId: "0x61" }]);
+    }
+    signer = await provider.getSigner();
+    pool = new ethers.Contract(CONFIG.pool, POOL_ABI, signer);
+    $("acct").textContent = await signer.getAddress();
+    $("netPill").textContent = "network: BSC testnet (97)";
+    $("netPill").classList.add("ok");
+    $("poolPill").textContent = "pool: " + CONFIG.pool.slice(0, 10) + "…";
+    $("denomPill").textContent = "denomination: " + ethers.formatEther(CONFIG.denominationWei) + " tBNB";
+    $("depositBtn").disabled = false;
+    $("withdrawBtn").disabled = false;
+    log("Connected: " + (await signer.getAddress()));
+  } catch (e) { log("Connect failed: " + (e.shortMessage || e.message)); }
+};
+
+$("depositBtn").onclick = async () => {
+  try {
+    const nullifier = randomField(), secret = randomField();
+    const commitment = poseidonFn([nullifier, secret]);
+    log("Depositing commitment " + commitment.toString().slice(0, 18) + "…");
+    const tx = await pool.deposit(commitment, { value: CONFIG.denominationWei });
+    const rc = await tx.wait();
+    const slip = `veilpay-note-v1:${nullifier.toString(16)}:${secret.toString(16)}`;
+    $("noteOut").innerHTML = `<div class="note"><b>Note slip (give to employee — keep private):</b><br>${slip}</div>`;
+    $("noteIn").value = slip;
+    log("Deposit confirmed: " + rc.hash);
+  } catch (e) { log("Deposit failed: " + (e.shortMessage || e.message)); }
+};
+
+async function buildTree() {
+  const events = await pool.queryFilter(pool.filters.Deposit(), 0, "latest");
+  const leaves = events
+    .map((e) => ({ commitment: e.args.commitment, index: Number(e.args.leafIndex) }))
+    .sort((a, b) => a.index - b.index)
+    .map((e) => e.commitment);
+  const zeros = [0n];
+  for (let i = 1; i <= LEVELS; i++) zeros.push(poseidonFn([zeros[i - 1], zeros[i - 1]]));
+  const layers = [leaves];
+  for (let level = 0; level < LEVELS; level++) {
+    const layer = layers[level], next = [];
+    for (let i = 0; i < Math.max(layer.length, 1); i += 2) {
+      next.push(poseidonFn([layer[i] ?? zeros[level], layer[i + 1] ?? zeros[level]]));
+    }
+    layers.push(next);
+  }
+  return { leaves, layers, zeros, root: layers[LEVELS][0] };
+}
+
+$("withdrawBtn").onclick = async () => {
+  try {
+    const parts = $("noteIn").value.trim().split(":");
+    if (parts.length !== 3) throw new Error("invalid note slip");
+    const nullifier = BigInt("0x" + parts[1]), secret = BigInt("0x" + parts[2]);
+    const recipient = $("recipientIn").value.trim();
+    if (!ethers.isAddress(recipient)) throw new Error("invalid recipient address");
+    const commitment = poseidonFn([nullifier, secret]);
+    const nullifierHash = poseidonFn([nullifier]);
+    if (await pool.nullifierSpent(nullifierHash)) throw new Error("this note was already spent");
+
+    log("Rebuilding Merkle tree from Deposit events…");
+    const { leaves, layers, zeros, root } = await buildTree();
+    const index = leaves.findIndex((l) => l === commitment);
+    if (index < 0) throw new Error("commitment not found in pool (deposit not indexed yet?)");
+    const pathElements = [], pathIndices = [];
+    let idx = index;
+    for (let level = 0; level < LEVELS; level++) {
+      const sib = idx % 2 === 0 ? idx + 1 : idx - 1;
+      pathElements.push((layers[level][sib] ?? zeros[level]).toString());
+      pathIndices.push(String(idx % 2));
+      idx = Math.floor(idx / 2);
+    }
+    log("Generating Groth16 proof in browser (a few seconds)…");
+    const { proof, publicSignals } = await snarkjs.groth16.fullProve(
+      { root: root.toString(), nullifierHash: nullifierHash.toString(), recipient: BigInt(recipient).toString(),
+        nullifier: nullifier.toString(), secret: secret.toString(), pathElements, pathIndices },
+      "withdraw.wasm", "withdraw_final.zkey"
+    );
+    const a = [proof.pi_a[0], proof.pi_a[1]];
+    const b = [[proof.pi_b[0][1], proof.pi_b[0][0]], [proof.pi_b[1][1], proof.pi_b[1][0]]];
+    const c = [proof.pi_c[0], proof.pi_c[1]];
+    log("Submitting withdrawal…");
+    const tx = await pool.withdraw(a, b, c, publicSignals[0], publicSignals[1], recipient);
+    const rc = await tx.wait();
+    log("Withdrawal confirmed: " + rc.hash + " → " + ethers.formatEther(CONFIG.denominationWei) + " tBNB to " + recipient);
+  } catch (e) { log("Withdraw failed: " + (e.shortMessage || e.message)); }
+};
+</script>
+</body>
+</html>

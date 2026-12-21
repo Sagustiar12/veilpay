@@ -1,0 +1,22 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/home/hatch/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const errors = [];
+page.on('pageerror', e => errors.push('PAGEERROR: ' + e.message));
+page.on('console', m => { if (m.type() === 'error') errors.push('CONSOLE: ' + m.text()); });
+await page.goto('http://127.0.0.1:8899/?seed=7', { waitUntil: 'load' });
+await page.waitForTimeout(800);
+// start ring mission
+await page.click('[data-mission="ring"]');
+await page.waitForTimeout(500);
+await page.keyboard.down('w');
+await page.waitForTimeout(3000);
+await page.keyboard.down('ArrowUp');
+await page.waitForTimeout(4000);
+await page.keyboard.up('ArrowUp');
+await page.waitForTimeout(3000);
+await page.keyboard.up('w');
+const state = await page.evaluate(() => ({ shotReady: window.__shotReady }));
+await page.screenshot({ path: '/tmp/play-check.png' });
+console.log('errors:', JSON.stringify(errors));
+await browser.close();

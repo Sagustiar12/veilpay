@@ -1,0 +1,21 @@
+{
+  "name": "bnb-privacy",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "circomlib": "^2.0.5",
+    "circomlibjs": "^0.1.7",
+    "ethers": "^6.17.0",
+    "ganache": "^7.9.2",
+    "playwright-core": "^1.66.0",
+    "snarkjs": "^0.8.0",
+    "solc": "^0.8.28"
+  }
+}
